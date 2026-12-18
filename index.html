@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can you brake in time?</title>
+<meta name="claude:search" content="A driving reaction-time game: the player drives a winding road with traffic in day, night, rain or fog conditions and presses the space bar when a hazard appears, ignoring false alarms. Their time is compared with reference values for human drivers and autonomous vehicles, with stopping distances drawn as bars, and results are summarised by group. Similar to a reflex test or a simple driving simulator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sinalização rodoviária, direta, um pouco de tensão de jogo, texto académico sóbrio por baixo
+   IDEA: um painel de instrumentos e um relatório de peritagem de acidente
+   PICTURE: estrada em perspetiva desenhada em canvas, vista do condutor, com tablier e velocímetro
+   COLOUR and TYPE: asfalto escuro, amarelo de sinal #ffc400, vermelho de travagem #e8251a; Barlow Condensed + Barlow
+   LAYOUT: jogo no topo, resultado com barras de paragem, dados da turma, mensagens, depois contexto e fontes */
+:root{color-scheme:light dark;--bg:light-dark(#f2f1ec,#121315);--ink:light-dark(#141414,#ecebe6);--mut:light-dark(#5b5b58,#a3a29c);--card:light-dark(#ffffff,#1c1d20);--line:light-dark(#d9d7cf,#2e3034);--soft:light-dark(#ebe9e2,#26282c);--sign:#ffc400;--red:#e8251a;--av:light-dark(#0a5cff,#5b93ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;text-wrap:balance;margin:0}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,select,input{font:500 16px Barlow,sans-serif}button{font-weight:600;min-height:44px;border-radius:10px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--av);outline-offset:2px}
+a{color:var(--av)}.mut{color:var(--mut);font-size:14px}
+.ghost{background:transparent;color:inherit;border:1.5px solid currentColor;padding:0 18px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 24px;margin-bottom:16px}
+.top h1{font-size:clamp(34px,5vw,52px);font-weight:800}
+.top p{margin:4px 0 0;color:var(--mut);max-width:64ch}
+.game{position:relative;border-radius:16px;overflow:hidden;background:#0d0e10;aspect-ratio:16/9;max-height:74vh;width:100%;box-shadow:0 18px 40px -20px #000a;touch-action:manipulation;user-select:none}
+.game canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ov{position:absolute;inset:0;display:flex;padding:14px;text-align:center;color:#fff;background:linear-gradient(#000a,#000d);overflow:auto;z-index:2}
+.ov[hidden]{display:none}.ov .box{max-width:640px;width:100%;margin:auto}
+.ov h2{font-size:clamp(26px,4.5vw,44px);font-weight:800}
+.ov p{margin:6px 0 14px;color:#e6e6e6}
+.go{background:var(--sign);color:#111;border:0;padding:0 28px;font-size:20px;font-family:"Barlow Condensed";font-weight:800;letter-spacing:.02em}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 16px;margin:0 auto 14px;text-align:left;font-size:15px;max-width:600px}
+.opts label{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}
+.opts input{width:20px;height:20px;accent-color:var(--sign);flex:none}
+.ov select{width:100%;min-height:44px;border-radius:8px;border:0;padding:0 10px;background:#fff;color:#111}
+.opts label.fld{display:grid;align-items:start;gap:4px;text-align:left;font-size:14px;color:#ddd;cursor:default}
+.notif{position:absolute;top:4%;right:3%;width:min(300px,52%);background:#f7f7f7ee;color:#111;border-radius:14px;padding:10px 12px;font-size:14px;line-height:1.3;box-shadow:0 8px 24px #0006;transform:translateY(calc(-100% - 60px));transition:transform .35s}
+.notif.on{transform:none}.notif b{display:block;font-size:13px;color:#555;font-weight:600}
+.brake{position:absolute;right:3%;bottom:5%;background:var(--red);color:#fff;border:0;padding:0 22px;font-family:"Barlow Condensed";font-size:22px;font-weight:800;min-height:56px;display:none}
+@media (pointer:coarse){.game.playing .brake{display:block}}
+@media (max-width:700px){.game{aspect-ratio:auto;height:min(76vh,680px);max-height:none}.ov h2{font-size:28px}.ov p{font-size:15px}.opts{grid-template-columns:minmax(0,1fr)!important;gap:4px 0}}
+.hud{position:absolute;left:3%;top:4%;color:#fff;font:600 13px Barlow;background:#0007;border-radius:8px;padding:4px 10px;display:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:10px;font-size:14px;color:var(--mut)}
+kbd{font:600 13px Barlow;border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;padding:1px 8px;background:var(--card);color:var(--ink)}
+</style>
+<section class="band" style="padding-bottom:12px">
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <h1>Can you brake in time?</h1>
+    <p>Drive, and press <kbd>space</kbd> the moment you need to brake. The hazard can appear anywhere from 1 second to 1 minute after you set off. Watch out for false alarms: not everything you see by the road is a hazard.</p>
+   </div>
+  </div>
+  <div class="game" id="game" tabindex="0" aria-label="Driving simulation. Press space to brake.">
+   <canvas id="cv"></canvas>
+   <div class="hud" id="hud"></div>
+   <div class="notif" id="notif" aria-hidden="true"><b id="nFrom"></b><span id="nTxt"></span></div>
+   <button class="brake" id="brakeBtn" type="button">BRAKE</button>
+   <div class="ov" id="ovStart">
+    <div class="box">
+     <h2>Ready to go?</h2>
+     <p>Keep your eyes on the road. Braking for no reason cancels the round, and braking for a false alarm is recorded.</p>
+     <div class="opts">
+      <label class="fld">Speed<select id="spd"><option value="50">50 km/h (town)</option><option value="90">90 km/h (country road)</option></select></label>
+      <label class="fld">Conditions<select id="cond"><option value="rnd">Random</option><option value="dia">Day, dry road</option><option value="noite">Night</option><option value="chuva">Rain, wet road</option><option value="nevoeiro">Fog</option></select></label>
+      <label class="fld">Difficulty<select id="dif"><option value="facil">Easy</option><option value="normal" selected>Normal</option><option value="dificil">Hard</option></select></label>
+      <label><input type="checkbox" id="distract"><span>Phone notifications (distraction)</span></label>
+      <label><input type="checkbox" id="decoys" checked><span>False alarms</span></label>
+      <label><input type="checkbox" id="som" checked><span>Sound</span></label>
+      <label><input type="checkbox" id="demo"><span>Presentation mode (1–10 s)</span></label>
+     </div>
+     <button class="go" id="goBtn" type="button">PLAY</button>
+     <p style="margin-top:12px"><button class="ghost" id="profBtn" type="button" style="color:#fff;min-height:36px;font-size:14px">Change my profile</button></p>
+    </div>
+   </div>
+   <div class="ov" id="ovProf" hidden>
+    <div class="box">
+     <h2>Before you start</h2>
+     <p>Three quick questions so results can be compared between groups. Answers are anonymous and are only used for the group summary.</p>
+     <div class="opts" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+      <label class="fld">Age<select id="pIdade"><option value="">Prefer not to say</option><option>Under 18</option><option>18–24</option><option>25–34</option><option>35–54</option><option>55 or over</option></select></label>
+      <label class="fld">Driving licence<select id="pCarta"><option value="">Prefer not to say</option><option>None</option><option>Less than 2 years</option><option>2 to 10 years</option><option>More than 10 years</option></select></label>
+      <label class="fld">How often do you drive?<select id="pFreq"><option value="">Prefer not to say</option><option>Every day</option><option>Every week</option><option>Rarely</option><option>Never</option></select></label>
+     </div>
+     <button class="go" id="profOk" type="button">CONTINUE</button>
+    </div>
+   </div>
+   <div class="ov" id="ovMsg" hidden><div class="box"><h2 id="mT"></h2><p id="mP"></p><button class="go" id="againBtn" type="button">PLAY AGAIN</button> <button class="ghost" id="setBtn" type="button" style="color:#fff;margin-left:6px">Options</button></div></div>
+  </div>
+  <div class="legend"><span>Computer: <kbd>space</kbd> to brake</span><span>Phone or tablet: BRAKE button</span><span id="syncSt">Results are saved in this browser only.</span></div>
+ </div>
+</section>
+
+<style>
+.res{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:20px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.card h2{font-size:24px}
+.big{font:800 clamp(56px,9vw,96px)/1 "Barlow Condensed";letter-spacing:-.01em}
+.big small{font-size:.4em;font-weight:700;margin-left:4px}
+.verdict{font-weight:600;margin:6px 0 10px}
+.rows{display:grid;gap:12px;margin-top:8px}
+.row{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:6px 14px;align-items:center}
+.row .lab{font-size:15px;line-height:1.25}.row .lab span{display:block;color:var(--mut);font-size:13px}
+.track{position:relative;height:30px;background:var(--soft);border-radius:6px}
+.bar{position:absolute;left:0;top:0;bottom:0;border-radius:6px;display:flex;overflow:hidden}
+.bar i{display:block;height:100%}.bar .r{opacity:.45}
+.bar+b{position:absolute;top:50%;transform:translateY(-50%);font:600 13px Barlow;white-space:nowrap;padding-left:6px}
+.wall{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink)}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mut);margin-top:14px}
+.key i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}th{font-weight:600;color:var(--mut);font-size:13px}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}th.n{text-align:right}
+.stats{display:flex;flex-wrap:wrap;gap:8px 28px;margin:6px 0 12px}
+.stats div{font-size:14px;color:var(--mut)}.stats b{display:block;font:700 28px/1.1 "Barlow Condensed";color:var(--ink)}
+.hd{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center}
+.scroll{overflow-x:auto}
+@media(max-width:760px){.res{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<section class="band" id="resultado" style="padding-top:12px">
+ <div class="wrap res">
+  <div class="card">
+   <h2>Your last time</h2>
+   <div class="big" id="rtBig">–</div>
+   <div class="verdict" id="rtVerdict">Play a round to see your result.</div>
+   <div class="mut" id="rtCtx"></div>
+  </div>
+  <div class="card">
+   <h2>Who stops before the hazard?</h2>
+   <p class="mut" id="chartSub" style="margin:4px 0 0">Distance travelled from the moment the hazard appears until the car stops. The vertical line is the obstacle.</p>
+   <div class="rows" id="rows"></div>
+   <div class="key"><span><i style="background:var(--ink);opacity:.45"></i>while reacting</span><span><i style="background:var(--ink)"></i>braking</span><span><i style="background:var(--red)"></i>collision</span></div>
+  </div>
+  <div class="card" style="grid-column:1/-1">
+   <div class="hd"><h2>Your rounds</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" id="copyBtn" type="button">Copy my results</button><button class="ghost" id="resetHist" type="button">Clear</button></div></div>
+   <div class="stats" id="stats"></div>
+   <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>Speed</th><th>Conditions</th><th>Hazard</th><th>Distraction</th><th class="n">Wait</th><th class="n">Reaction</th><th>Result</th></tr></thead><tbody id="hist"></tbody></table></div>
+   <p class="mut" id="histEmpty">No rounds yet.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap card">
+  <div class="hd"><h2 id="clsTitle">Results from all players</h2><button class="ghost" id="copyAll" type="button" hidden>Copy everyone’s data</button></div>
+  <p class="mut" id="clsNote" style="margin:4px 0 0">Results summarised by group.</p>
+  <div class="stats" id="clsStats"></div>
+  <div class="scroll"><table><thead><tr><th>Group</th><th class="n">Rounds</th><th class="n">Average reaction</th><th style="width:34%"></th><th class="n">Collisions</th></tr></thead><tbody id="clsBody"></tbody></table></div>
+  <p class="mut" style="margin-top:10px">The blue line on each bar marks 0.52 s, the typical autonomous-vehicle time used as a reference. False alarms count as unnecessary braking and are left out of the average.</p>
+ </div>
+</section>
+
+<style>
+.ctx{border-top:1px solid var(--line)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;margin-top:16px}
+.cols h3{font-size:22px;margin-bottom:6px}.cols p{margin:0 0 10px;max-width:68ch}
+.refs{font-size:14px;color:var(--mut);padding-left:18px}.refs li{margin-bottom:6px}
+</style>
+<section class="band ctx">
+ <div class="wrap">
+  <h2 style="font-size:clamp(28px,4vw,40px)">What this game shows (and what it doesn’t)</h2>
+  <div class="cols">
+   <div>
+    <h3>How it is measured</h3>
+    <p>The timer starts on the frame where the hazard appears (or where the brake lights of the car in front come on) and stops when you press space. The distance at which the hazard appears is set so that stopping is possible: each round has a reaction-time limit (between 0.9 and 1.4 s in Normal mode), and anyone who reacts faster than that stops in time. At the end, the game tells you what the limit was.</p>
+    <p>The brakes take 0.3 s to reach full force. After that, the car decelerates at 10 m/s² (about 1 g) on a dry road, 8.5 m/s² in fog (damp road) and 7.5 m/s² in rain. From 50 km/h on a dry road the car stops about 1.5 s after you press the brake; from 90 km/h, about 2.7 s. These values are the same for you and for the references, so the only difference between drivers is reaction time.</p>
+   </div>
+   <div>
+    <h3>Where the numbers come from</h3>
+    <p>In recent tests, cars with ABS on dry asphalt braked at about 0.87 to 1.08 g, or 8.5 to 10.6 m/s². In ADAC tests, modern cars stop from 100 km/h in about 36 m on average, which works out at roughly 10.7 m/s². We use 10 m/s², close to these measurements. On wet asphalt, ABS tests gave about 0.8 g; we use 7.5 m/s², slightly lower to allow for worn tyres and standing water.</p>
+    <p>Pedestrians, cyclists and dogs step out from behind parked cars, one of the pedestrian scenarios Euro NCAP uses to test automatic emergency braking. In fog, speed drops to 60 km/h, because the Portuguese Highway Code (art. 24) requires drivers to be able to stop within the clear, visible space ahead.</p>
+   </div>
+   <div>
+    <h3>The reference values</h3>
+    <p>For humans, we use Green’s review (2000): about 0.75 s when the driver knows the signal is coming, 1.25 s for an unexpected but common signal such as brake lights ahead, and 1.5 s for a surprise. For the autonomous vehicle, we use the perception-to-decision latency measured in open-source self-driving software (Autoware): 0.52 s on average and 0.29 s after optimisation.</p>
+   </div>
+   <div>
+    <h3>Limitations</h3>
+    <p>Pressing a key is not the same as moving your foot from the accelerator to the brake, and people who know they are being tested react faster. Here the machine always has the same time, but in reality cameras and lidar also lose range at night, in rain or in fog, and false alarms affect them too. We don’t model phantom braking or objects the system fails to recognise. In online reaction tests the median is around 0.27 s, and that already includes some keyboard and screen delay. This is a demonstration, not a measurement.</p>
+   </div>
+   <div>
+    <h3>The link to regulation</h3>
+    <p>European rules for automated systems measure the machine against a “competent and careful driver”. UN Regulation No. 157 (ALKS) describes models of that driver, and the new EU regulation on automated driving systems requires safety at least equivalent to it. The spread of results above shows how hard it is to define that “standard” driver.</p>
+   </div>
+  </div>
+  <h3 style="font-size:22px;margin:24px 0 8px">Sources</h3>
+  <ol class="refs">
+   <li>Green, M. (2000). “How long does it take to stop?” Methodological analysis of driver perception-brake times. <i>Transportation Human Factors</i>, 2(3), 195–216.</li>
+   <li>Markkula, G. et al. (2016). <a href="https://eprints.whiterose.ac.uk/102162/">A farewell to brake reaction times?</a> <i>Accident Analysis &amp; Prevention</i>.</li>
+   <li><a href="https://arxiv.org/abs/2510.11448">A Faster and More Reliable Middleware for Autonomous Driving Systems</a> (2025), arXiv:2510.11448. Autoware.Universe latencies.</li>
+   <li><a href="https://eur-lex.europa.eu/eli/reg/2021/389/oj/eng">UN Regulation No. 157, Automated Lane Keeping Systems</a>, EUR-Lex.</li>
+   <li>Olleja, P., Markkula, G., Bärgman, J. (2025). <a href="https://arxiv.org/abs/2406.09493">Validation of human benchmark models for Automated Driving System approval</a>.</li>
+   <li><a href="https://eur-lex.europa.eu/eli/reg/2026/2601/oj">Regulation (EU) 2026/2601</a>, automated driving systems.</li>
+   <li>Miller, I. et al. (2023). <a href="https://saemobilus.sae.org/papers/decelerations-vehicles-anti-lock-brake-systems-abs-dry-asphalt-concrete-road-surfaces-2023-01-0616">Decelerations for Vehicles with ABS on Dry Asphalt and Concrete Road Surfaces</a>, SAE 2023-01-0616.</li>
+   <li><a href="https://saemobilus.sae.org/papers/vehicle-deceleration-levels-wet-dry-transitions-asphalt-surface-a-high-proportion-aggregate-2026-01-0542">Vehicle Deceleration Levels during Wet-to-Dry Transitions on an Asphalt Surface</a>, SAE 2026-01-0542.</li>
+   <li>ADAC braking tests, reported by <a href="https://www.autohaus.de/nachrichten/autohersteller/adac-bremstest-die-entscheidenden-15-meter-3069027">Autohaus: “ADAC-Bremstest: Die entscheidenden 15 Meter”</a> (average stopping distances from 100 km/h).</li>
+   <li>Euro NCAP, <a href="https://cdn.euroncap.com/media/26997/euro-ncap-aeb-vru-test-protocol-v20.pdf">Test Protocol: AEB VRU systems</a> (child running out from behind an obstruction).</li>
+   <li><a href="https://diariodarepublica.pt/dr/detalhe/lei/72-2013-499526">Law No. 72/2013</a>, amending the Portuguese Highway Code (art. 24, speed).</li>
+  </ol>
+ </div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=x=>Number(x).toFixed(2),m1=x=>Number(x).toFixed(1);
+const cv=$('cv'),ctx=cv.getContext('2d'),game=$('game');
+const TTC=2.4,H_CAM=1.2,RAMP=.3;
+const CONDS={dia:{l:'Day',A:10},noite:{l:'Night',A:10},chuva:{l:'Rain',A:7.5},nevoeiro:{l:'Fog',A:8.5}};
+const DIF={facil:[1.4,1.8],normal:[.9,1.4],dificil:[.6,.9]};
+const PCOL=['#b8403a','#2f5d8a','#d9d4c7','#3b3f45','#7a8a5a','#c9a227'];
+const REFS=[
+ {t:.29,l:'Autonomous vehicle (optimised)',s:'Autoware, after optimisation',c:'var(--av)'},
+ {t:.52,l:'Autonomous vehicle (typical)',s:'Autoware, measured average',c:'var(--av)'},
+ {t:.75,l:'Driver expecting the signal',s:'Green 2000',c:'var(--ink)'},
+ {t:1.25,l:'Driver, unexpected signal',s:'Green 2000',c:'var(--ink)'},
+ {t:1.5,l:'Driver taken by surprise',s:'Green 2000',c:'var(--ink)'}];
+const HAZ=['pedestrian','fallen box','car pulling out of a side road','cyclist','dog','car in front brakes'];
+const DECOYS=['pedestrian on the pavement','dog on the pavement','car waiting at a side road'];
+const DEF_MSGS=[
+ {de:'Messages',t:'Have you left yet? We’re all waiting for you 😅'},{de:'Messages',t:'Meeting moved to 3pm, ok?'},
+ {de:'Messages',t:'Did you see the video I sent you??'},{de:'Parcels',t:'Your parcel is on its way'},
+ {de:'Mum',t:'Call me when you can'},{de:'AI & Society group',t:'Who’s doing the slides?'},
+ {de:'Class group',t:'Has anyone got yesterday’s notes?'},{de:'Calendar',t:'Assignment due tomorrow at 23:59'},
+ {de:'Bank',t:'Purchase of €23.90 approved on card ending 4821'},{de:'Social media',t:'Rita commented on your post'},
+ {de:'Email',t:'Lecturer: Re: question about the assignment'},{de:'Deliveries',t:'Your courier is 2 minutes away 🛵'},
+ {de:'System',t:'Low battery: 10% remaining'},{de:'Dad',t:'Where are you?'},
+ {de:'Maps',t:'Heavy traffic 2 km ahead'},{de:'Messages',t:'Answer!! It’s urgent'}];
+const LS=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
+
+let hist=(LS('brake-hist-en')||[]).map(r=>({cond:'dia',res:r.rt==null?'nao':r.crash?'colisao':'parou',...r}));
+let perfil=LS('brake-profile-en');
+let st='idle',kmh=50,v=0,s=0,cond='dia',A=7,K=0,hzType=0,hzX=0,gap=0,vl=0,al=0,lead=false,sc=null,onset=0,waitS=0,rt=null,braking=false,crash=false,impact=0,last=0,W=0,H=0,dpr=1,nTimer=0,nextDecoy=0,nextCar=0,cars=[],decoys=[],parked=[],budget=1,sDue=0,newHaz=false,pitchV=0,jit=0,settle=0,sBrake=0,tBrake=0,bStats=null,brakeS=null,brakeT=0,dec=0,pitch=0;
+
+/* ---------- desenho ---------- */
+function size(){const r=cv.getBoundingClientRect();dpr=Math.min(2,window.devicePixelRatio||1);W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;draw()}
+const ro=new ResizeObserver(size);ro.observe(cv);
+function P(X,Y,z){const f=H*.95,y0=H*.44-pitch-jit;return[W/2+f*(X+K*z*z)/z,y0+f*(H_CAM-Y)/z,f/z]}
+function quad(a,b,c,d,col){ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.lineTo(d[0],d[1]);ctx.fill()}
+function strip(X1,X2,z1,z2,col){quad(P(X1,0,z2),P(X2,0,z2),P(X2,0,z1),P(X1,0,z1),col)}
+const HX={};const hx=c=>HX[c]||(HX[c]=[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)));
+function mix(a,b,k){if(k>=.999)return a;const p=hx(a),q=hx(b);return 'rgb('+p.map((x,i)=>Math.round(x*k+q[i]*(1-k))).join(',')+')'}
+function vis(z){return cond==='nevoeiro'?Math.exp(-z/42):cond==='noite'?Math.min(.8,.8*Math.exp(-(z-4)/60)):cond==='chuva'?Math.exp(-z/130):1}
+function box(X1,X2,Y1,Y2,z,col){const a=P(X1,Y2,z),b=P(X2,Y1,z);ctx.fillStyle=col;ctx.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1])}
+function dot(X,Y,z,r,col){const p=P(X,Y,z);ctx.fillStyle=col;ctx.beginPath();ctx.arc(p[0],p[1],Math.max(1,r*p[2]),0,7);ctx.fill()}
+function draw(){
+ if(!W)return;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.globalAlpha=1;
+ const y0=H*.44-pitch-jit,fogC='#c4c9cd';
+ let g=ctx.createLinearGradient(0,0,0,y0);
+ const sky=cond==='noite'?['#03050b','#0d1526','#16213a']:cond==='chuva'?['#5d6670','#858e97','#a2a9b0']:cond==='nevoeiro'?[fogC,fogC,fogC]:['#3b4a6b','#d98b5f','#f3c27a'];
+ g.addColorStop(0,sky[0]);g.addColorStop(.7,sky[1]);g.addColorStop(1,sky[2]);ctx.fillStyle=g;ctx.fillRect(0,0,W,y0+1);
+ ctx.fillStyle=cond==='noite'?'#020304':cond==='nevoeiro'?fogC:cond==='chuva'?'#3d4a2f':'#4f6133';ctx.fillRect(0,y0,W,H-y0);
+ if(cond==='dia'||cond==='chuva'){ctx.fillStyle=cond==='dia'?'#4d5a3c':'#59615c';ctx.beginPath();ctx.moveTo(0,y0);for(let i=0;i<=12;i++)ctx.lineTo(W*i/12,y0-H*(.03+.025*Math.sin(i*1.7)));ctx.lineTo(W,y0);ctx.fill()}
+ const zs=[];for(let z=1.6;z<400;z=z*1.05+.3)zs.push(z);
+ const grass=cond==='chuva'?'#3d4a2f':'#4f6133',asph=cond==='chuva'?'#2b2d30':'#3c3d40';
+ const bgc=cond==='noite'?'#020304':cond==='nevoeiro'?fogC:'#5d6670';
+ for(const[X1,X2,c]of[[-90,90,grass],[-6.2,2.6,'#8a8578'],[-5.25,1.75,asph],[-5.1,-4.98,'#e8e6df'],[1.48,1.6,'#e8e6df']])
+  for(let i=zs.length-2;i>=0;i--){const z1=zs[i],z2=zs[i+1]*1.004+.02;strip(X1,X2,z1,z2,mix(c,bgc,vis(z1)))}
+ const off=s%12;
+ for(let z=12-off;z<160;z+=12){const z1=Math.max(1.6,z),z2=z+4;if(z2<=1.6)continue;strip(-1.82,-1.68,z1,z2,mix('#efe9d6',bgc,vis(z1)))}
+ ctx.globalAlpha=1;
+ const items=[];
+ for(let z=25-(s%25);z<220;z+=25)items.push({z,t:'post',X:2.7},{z,t:'post',X:-6.7});
+ for(let z=40-((s+13)%40);z<300;z+=40){const k=Math.floor((s+z)/40);items.push({z,t:'tree',X:(k%2?6:8),h:5+(k%3)},{z:z+20,t:'tree',X:-(k%2?10:12),h:6+(k%2)})}
+ for(const c of cars)items.push({z:c.z,t:'car'});
+ for(const d of decoys)items.push({z:d.ws-s,t:'decoy',k:d.k});
+ for(const q of parked){const z=q.ws-s;if(z>1.7&&z<260)items.push({z,t:'park',c:q.c})}
+ if(lead||st==='hazard'||st==='after')items.push({z:gap+1.6,t:'haz'});
+ items.sort((a,b)=>b.z-a.z);
+ for(const it of items){if(it.z<1.7)continue;ctx.globalAlpha=it.t==='haz'&&cond==='noite'?Math.min(1,vis(it.z)*1.8):vis(it.z);
+  if(it.t==='post'){const a=P(it.X,1,it.z),b=P(it.X,0,it.z),w=Math.max(1,.12*a[2]);ctx.fillStyle='#f4f2ea';ctx.fillRect(a[0]-w/2,a[1],w,b[1]-a[1]);ctx.globalAlpha=Math.max(vis(it.z),cond==='noite'&&it.z<70?.9:0);ctx.fillStyle='#f2a400';ctx.fillRect(a[0]-w/2,a[1]+w*.6,w,w*1.2)}
+  else if(it.t==='tree'){const b=P(it.X,0,it.z),t=P(it.X,it.h,it.z),sc=t[2],hh=b[1]-t[1];ctx.fillStyle='#4a3524';ctx.fillRect(b[0]-.2*sc,t[1]+hh*.55,.4*sc,hh*.45);ctx.fillStyle='#2f4a26';ctx.beginPath();ctx.ellipse(t[0],t[1]+hh*.35,1.8*sc,hh*.4,0,0,7);ctx.fill();ctx.fillStyle='#3f6332';ctx.beginPath();ctx.ellipse(t[0]-.5*sc,t[1]+hh*.3,1.1*sc,hh*.28,0,0,7);ctx.fill()}
+  else if(it.t==='car')carFront(-3.5,it.z);
+  else if(it.t==='decoy')drawDecoy(it.k,it.z);
+  else if(it.t==='park'){shadow(2.9,it.z,1);carRear(2.9,it.z,false,it.c)}
+  else drawHaz(it.z)}
+ ctx.globalAlpha=1;
+ if(cond==='chuva'){ctx.strokeStyle='rgba(220,230,240,.35)';ctx.lineWidth=1;ctx.beginPath();for(let i=0;i<90;i++){const x=Math.random()*W,y=Math.random()*H*.85;ctx.moveTo(x,y);ctx.lineTo(x-4,y+18)}ctx.stroke()}
+ drawDash();
+ if(crash){ctx.fillStyle='rgba(232,37,26,.35)';ctx.fillRect(0,0,W,H)}
+}
+function shadow(X,z,w){const p=P(X,0,z);ctx.fillStyle='rgba(0,0,0,.3)';ctx.beginPath();ctx.ellipse(p[0],p[1],w*p[2],.12*p[2],0,0,7);ctx.fill()}
+function person(x,z,shirt){box(x-.18,x-.04,0,.85,z,'#24283a');box(x+.04,x+.18,0,.85,z,'#24283a');box(x-.25,x+.25,.8,1.45,z,shirt);box(x-.25,x+.25,1.05,1.12,z,'#f4f2b0');dot(x,1.62,z,.14,'#e7b58f');const h=P(x,1.62,z);ctx.fillStyle='#2a1c14';ctx.beginPath();ctx.arc(h[0],h[1]-.04*h[2],.14*h[2],Math.PI,0);ctx.fill()}
+function dog(x,z){box(x-.4,x+.3,.35,.62,z,'#8a5a33');box(x-.38,x-.3,0,.4,z,'#6b4426');box(x+.2,x+.28,0,.4,z,'#6b4426');box(x-.55,x-.32,.5,.78,z,'#8a5a33');box(x-.62,x-.5,.55,.65,z,'#1b1b1b');box(x+.3,x+.5,.55,.6,z,'#8a5a33')}
+function carSide(x,z,col){box(x-2.2,x+2.2,.25,.95,z,col);box(x-1.2,x+1,.95,1.45,z,col);box(x-1.05,x-.15,1,1.38,z,'#a9c4e8');box(x,x+.85,1,1.38,z,'#a9c4e8');for(const wx of[-1.4,1.4])dot(x+wx,.32,z,.32,'#111');box(x-2.2,x-2.05,.6,.8,z,'#ffd25a')}
+function carFront(x,z){box(x-.9,x+.9,.3,1,z,'#7d8a93');box(x-.75,x+.75,1,1.45,z,'#5d6870');box(x-.65,x+.65,1.03,1.38,z,'#26313a');const a=ctx.globalAlpha;ctx.globalAlpha=cond==='noite'||cond==='nevoeiro'?1:a;dot(x-.62,.7,z,cond==='noite'?.28:.12,'#fff6c8');dot(x+.62,.7,z,cond==='noite'?.28:.12,'#fff6c8');ctx.globalAlpha=a}
+function carRear(x,z,on,col='#b8403a'){box(x-.9,x+.9,.3,1.05,z,col);box(x-.75,x+.75,1.05,1.48,z,col);box(x-.65,x+.65,1.08,1.42,z,'#26313a');box(x-.3,x+.3,.42,.55,z,'#f1f1f1');for(const sx of[-1,1])dot(x+sx*.72,.82,z,.07,'#222');const a=ctx.globalAlpha;ctx.globalAlpha=Math.max(a,on||cond==='noite'?1:a);for(const sx of[-1,1]){const p=P(x+sx*.72,.82,z);if(on){ctx.fillStyle='rgba(255,40,30,.35)';ctx.beginPath();ctx.arc(p[0],p[1],.45*p[2],0,7);ctx.fill()}ctx.fillStyle=on?'#ff2a1a':'#7a1410';ctx.beginPath();ctx.arc(p[0],p[1],.13*p[2],0,7);ctx.fill()}if(on)box(x-.18,x+.18,1.5,1.54,z,'#ff2a1a');ctx.globalAlpha=a}
+function bike(x,z){for(const wx of[-.55,.55]){const p=P(x+wx,.35,z);ctx.strokeStyle='#111';ctx.lineWidth=Math.max(1,.06*p[2]);ctx.beginPath();ctx.arc(p[0],p[1],.33*p[2],0,7);ctx.stroke()}box(x-.5,x+.5,.55,.6,z,'#1f9e6a');box(x-.15,x+.2,.95,1.55,z,'#f0c020');dot(x+.1,1.7,z,.15,'#e7b58f');box(x-.08,x+.28,1.75,1.86,z,'#d23a2a')}
+function drawHaz(z){
+ const x=hzX;shadow(x,z,hzType===2?2.3:.7);
+ if(hzType===0)person(x,z,'#d23a2a');else if(hzType===1){box(x-.45,x+.45,0,.55,z,'#b9864c');box(x-.45,x+.45,.45,.55,z,'#cf9c60');box(x-.06,x+.06,0,.55,z,'#d9c39a')}
+ else if(hzType===2)carSide(x,z,'#1f5fbf');else if(hzType===3)bike(x,z);else if(hzType===4)dog(x,z);else carRear(0,z,st==='hazard'||st==='after')}
+function drawDecoy(k,z){if(k===0){shadow(4.6,z,.6);person(4.6,z,'#3a7bd5')}else if(k===1){shadow(4.5,z,.6);dog(4.5,z)}else carSide(6,z,'#7a7f86')}
+function drawDash(){
+ const top=H*.84;ctx.fillStyle='#101114';ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,top+H*.02);ctx.quadraticCurveTo(W/2,top-H*.05,W,top+H*.02);ctx.lineTo(W,H);ctx.fill();
+ ctx.fillStyle='#1c1e22';ctx.beginPath();ctx.ellipse(W*.32,H*1.02,W*.2,H*.13,0,Math.PI,0);ctx.fill();
+ const cx=W*.32,cy=H*.985,r=Math.min(W*.06,H*.11);
+ ctx.strokeStyle='#3a3d44';ctx.lineWidth=r*.12;ctx.beginPath();ctx.arc(cx,cy,r,Math.PI*1.1,Math.PI*1.9);ctx.stroke();
+ const kv=v*3.6;ctx.strokeStyle='#ffc400';ctx.beginPath();ctx.arc(cx,cy,r,Math.PI*1.1,Math.PI*1.1+Math.PI*.8*Math.min(1,kv/140));ctx.stroke();
+ ctx.fillStyle='#fff';ctx.font=`700 ${Math.round(r*.55)}px "Barlow Condensed",sans-serif`;ctx.textAlign='center';ctx.fillText(Math.round(kv),cx,cy-r*.2);
+ ctx.fillStyle='#9a9ca3';ctx.font=`600 ${Math.max(11,Math.round(r*.2))}px Barlow,sans-serif`;ctx.fillText('km/h',cx,cy+r*.08);
+ if(braking){ctx.fillStyle='#e8251a';ctx.beginPath();ctx.arc(W*.5,H*.95,Math.max(6,r*.15),0,7);ctx.fill()}
+}
+
+/* ---------- som ---------- */
+let ac=null,nb=null,eng=null,engG=null,rainS=null;
+const sound=()=>$('som').checked&&ac;
+function audioInit(){if(!$('som').checked)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();if(!nb){nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}}catch(e){ac=null}}
+function noise(dur,type,f,g0,loop){const t=ac.currentTime,src=ac.createBufferSource(),bf=ac.createBiquadFilter(),gg=ac.createGain();src.buffer=nb;src.loop=!!loop;bf.type=type;bf.frequency.value=f;gg.gain.setValueAtTime(g0,t);if(!loop)gg.gain.exponentialRampToValueAtTime(.001,t+dur);src.connect(bf).connect(gg).connect(ac.destination);src.start();if(!loop)src.stop(t+dur);return{src,gg}}
+function engineOn(){if(!sound())return;try{eng=ac.createOscillator();const lp=ac.createBiquadFilter();engG=ac.createGain();eng.type='sawtooth';lp.type='lowpass';lp.frequency.value=320;engG.gain.value=.04;eng.connect(lp).connect(engG).connect(ac.destination);eng.start();if(cond==='chuva')rainS=noise(0,'highpass',1800,.035,true)}catch(e){}}
+function engineOff(){try{const t=ac.currentTime;if(eng){engG.gain.setTargetAtTime(0,t,.15);eng.stop(t+1);eng=null}if(rainS){rainS.gg.gain.setTargetAtTime(0,t,.2);rainS.src.stop(t+1);rainS=null}}catch(e){}}
+function brakeSndOn(){if(!sound())return;try{const t=ac.currentTime,src=ac.createBufferSource(),bf=ac.createBiquadFilter(),gg=ac.createGain(),lfo=ac.createOscillator(),lg=ac.createGain();src.buffer=nb;src.loop=true;bf.type='bandpass';bf.frequency.value=2300;bf.Q.value=.8;gg.gain.setValueAtTime(0,t);gg.gain.linearRampToValueAtTime(.09,t+.08);lfo.type='square';lfo.frequency.value=13;lg.gain.value=.035;lfo.connect(lg).connect(gg.gain);src.connect(bf).connect(gg).connect(ac.destination);src.start();lfo.start();brakeS={src,gg,lfo}}catch(e){}}
+function brakeSndOff(stopped){if(!brakeS||!ac)return;try{const t=ac.currentTime;brakeS.gg.gain.cancelScheduledValues(t);brakeS.gg.gain.setTargetAtTime(0,t,.03);brakeS.src.stop(t+.3);brakeS.lfo.stop(t+.3);if(stopped){const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.setValueAtTime(90,t);o.frequency.exponentialRampToValueAtTime(45,t+.18);g.gain.setValueAtTime(.25,t);g.gain.exponentialRampToValueAtTime(.001,t+.25);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.26)}}catch(e){}brakeS=null}
+function ping(){if(!sound())return;try{const t=ac.currentTime;for(const[i,f]of[[0,880],[1,1320]].entries()){const o=ac.createOscillator(),gg=ac.createGain();o.frequency.value=f[1];gg.gain.setValueAtTime(.07,t+i*.12);gg.gain.exponentialRampToValueAtTime(.001,t+i*.12+.15);o.connect(gg).connect(ac.destination);o.start(t+i*.12);o.stop(t+i*.12+.16)}}catch(e){}}
+
+/* ---------- física ---------- */
+function sim(t,v0,D0,vl0,al0,Ad){let vv=v0,vlv=vl0,g=D0,tr=0,ti=0;const dt=.002;while(ti<30){if(ti>=t)vv=Math.max(0,vv-Ad*Math.min(1,(ti-t)/RAMP)*dt);vlv=Math.max(0,vlv-al0*Math.min(1,ti/RAMP)*dt);g+=(vlv-vv)*dt;tr+=vv*dt;ti+=dt;if(g<=0)return{ok:false,tr,dr:Math.min(t,ti)*v0,vi:(vv-vlv)*3.6};if(vv===0)break}return{ok:true,tr,dr:Math.min(t*v0,tr),gap:g}}
+
+/* ---------- jogo ---------- */
+function start(){
+ audioInit();
+ kmh=+$('spd').value;rt=null;braking=false;crash=false;impact=0;cars=[];decoys=[];parked=[];s=0;dec=0;pitch=0;pitchV=0;jit=0;settle=0;bStats=null;
+ cond=$('cond').value==='rnd'?['dia','noite','chuva','nevoeiro'][Math.floor(Math.random()*4)]:$('cond').value;A=CONDS[cond].A;
+ const fogCap=cond==='nevoeiro'&&kmh>60;if(fogCap)kmh=60;v=kmh/3.6;
+ const [b0,b1]=DIF[$('dif').value]||DIF.normal;budget=b0+Math.random()*(b1-b0);
+ waitS=$('demo').checked?1+Math.random()*9:1+Math.random()*59;sDue=v*waitS;
+ hzType=Math.floor(Math.random()*HAZ.length);lead=hzType===5;
+ hzX=[1.9,-.2,3.2,1.9,1.9,0][hzType];
+ if(lead){gap=v*budget+1;vl=v;al=0;sc={D0:gap,vl:v,al:A,A}}else{gap=v*(budget+RAMP/2)+v*v/(2*A)+1;vl=0;al=0;sc={D0:gap,vl:0,al:0,A}}
+ const hazW=sDue+gap+1.6;for(let w=35+Math.random()*50;w<hazW+300;w+=45+Math.random()*110)if(Math.abs(w-hazW)>25)parked.push({ws:w,c:PCOL[Math.floor(Math.random()*PCOL.length)]});
+ if([0,3,4].includes(hzType))parked.push({ws:hazW-1.3,c:PCOL[Math.floor(Math.random()*PCOL.length)]});
+ const now=performance.now();last=now;nextDecoy=now+2500+Math.random()*6000;nextCar=now+1500+Math.random()*4000;st='driving';
+ $('ovStart').hidden=true;$('ovMsg').hidden=true;$('ovProf').hidden=true;game.classList.add('playing');game.focus({preventScroll:true});
+ $('hud').textContent=CONDS[cond].l+' · '+kmh+' km/h'+(fogCap?' (reduced because of fog)':'');$('hud').style.display='block';
+ engineOn();if($('distract').checked)scheduleNotif();
+ requestAnimationFrame(loop);
+}
+function allMsgs(){return DEF_MSGS}
+function scheduleNotif(){clearTimeout(nTimer);nTimer=setTimeout(()=>{if(st!=='driving'&&st!=='hazard')return;const l=allMsgs();if(l.length){const m=l[Math.floor(Math.random()*l.length)];$('nFrom').textContent=(m.de||'Messages')+' · now';$('nTxt').textContent=m.t;$('notif').classList.add('on');ping();setTimeout(()=>$('notif').classList.remove('on'),3500)}scheduleNotif()},3000+Math.random()*7000)}
+function step(dt,tm){
+ K=.0007*Math.sin(s/170)+.0004*Math.sin(s/61+1);
+ for(const c of cars)c.z-=(v+12)*dt;cars=cars.filter(c=>c.z>1);
+ if(tm>nextCar&&st==='driving'){cars.push({z:260});nextCar=tm+5000+Math.random()*8000}
+ decoys=decoys.filter(d=>d.ws-s>1);
+ if(st==='driving'){
+  if($('decoys').checked&&tm>nextDecoy&&(sDue-s)/v>5&&!decoys.length){decoys.push({ws:s+75,k:Math.floor(Math.random()*DECOYS.length)});nextDecoy=tm+7000+Math.random()*9000}
+  s+=v*dt;
+  if(s>=sDue){st='hazard';onset=tm;newHaz=true;if(lead)al=sc.al}
+ }else if(st==='hazard'){
+  if(braking){dec=A*Math.min(1,Math.max(0,tm-brakeT)/(RAMP*1000));v=Math.max(0,v-dec*dt)}
+  vl=Math.max(0,vl-al*Math.min(1,Math.max(0,tm-onset)/(RAMP*1000))*dt);const d=v*dt;s+=d;gap+=vl*dt-d;
+  if(hzType===0)hzX=Math.max(-.2,hzX-1.6*dt);else if(hzType===2)hzX=Math.max(0,hzX-1.8*dt);else if(hzType===3)hzX=Math.max(.1,hzX-2.5*dt);else if(hzType===4)hzX=Math.max(0,hzX-3.5*dt);
+  if(gap<=0&&!crash){crash=true;impact=(v-vl)*3.6;if(braking)bStats={t:(tm-brakeT)/1000,d:s-sBrake};v=0;brakeSndOff(false);if(sound())noise(.9,'lowpass',420,.7);pitchV+=H*.9;finish(tm)}
+  else if(v===0&&!crash){if(braking)bStats={t:(tm-brakeT)/1000,d:s-sBrake};brakeSndOff(true);finish(tm)}
+  else if(!braking&&tm-onset>8000)finish(tm);
+ }
+ /* inclinação do carro: mola amortecida, mergulha ao travar e balança ao parar */
+ const target=braking&&v>0?H*.055*dec/10:0;
+ pitchV+=(140*(target-pitch)-15*pitchV)*dt;pitch+=pitchV*dt;
+}
+function loop(now){
+ let rem=Math.min(.25,Math.max(0,(now-last)/1000));const t0=now-rem*1000;let el=0;last=now;
+ while(rem>1e-6){const h=Math.min(1/120,rem);el+=h;rem-=h;step(h,t0+el*1000)}
+ if(newHaz){onset=now;newHaz=false} /* o cronómetro começa quando o perigo é desenhado */
+ jit=braking&&v>0?(Math.random()-.5)*H*.006:0;
+ if(ac&&eng)try{eng.frequency.setTargetAtTime(28+v*3.2,ac.currentTime,.1)}catch(e){}
+ draw();
+ if(st==='driving'||st==='hazard'||(st==='after'&&now<settle))requestAnimationFrame(loop);
+}
+function press(t){
+ if(st==='driving'){
+  const d=decoys.find(d=>{const z=d.ws-s;return z>2&&z<55});
+  clearTimeout(nTimer);engineOff();$('hud').style.display='none';
+  if(d){st='after';addRow({res:'isco',haz:DECOYS[d.k],rt:null});showMsg('False alarm','You braked for: '+DECOYS[d.k]+'. There was no hazard. This is recorded as unnecessary braking.')}
+  else{st='false';showMsg('You braked too early','There was no hazard yet. This round doesn’t count.')}
+  return}
+ if(st==='hazard'&&!braking){braking=true;brakeT=t;sBrake=s;rt=Math.max(0,(t-onset)/1000);brakeSndOn()}
+}
+function addRow(o){const row={n:hist.length+1,kmh,cond,dis:$('distract').checked,wait:+waitS.toFixed(1),impact:0,sc,t:Date.now(),...o};hist.push(row);LS('brake-hist-en',hist);pushMine();renderHist();render(row);return row}
+function finish(tm){
+ st='after';settle=(tm||performance.now())+1000;clearTimeout(nTimer);$('notif').classList.remove('on');engineOff();$('hud').style.display='none';draw();
+ const row=addRow({need:+needT({kmh,sc}).toFixed(2),haz:HAZ[hzType],rt:rt==null?null:+rt.toFixed(3),res:rt==null?'nao':crash?'colisao':'parou',impact:Math.round(impact),gap:+Math.max(0,gap).toFixed(1),bt:bStats?+bStats.t.toFixed(2):null,bd:bStats?+bStats.d.toFixed(1):null});
+ let t,p;
+ if(rt==null){t='You didn’t brake';p='The car crashed without braking at all.'}
+ else if(crash){t=fmt(rt)+' s: collision';p='You braked, but still hit it at about '+row.impact+' km/h.'}
+ else{t=fmt(rt)+' s: you stopped in time';p='You stopped '+m1(row.gap)+' m from the hazard.'}
+ if(row.bt!=null)p+=' Braking took '+m1(row.bt)+' s over '+m1(row.bd)+' m.';
+ p+=' In this round, you needed to react in under '+fmt(row.need)+' s to stop in time.';
+ setTimeout(()=>showMsg(t,p),700);
+}
+function showMsg(t,p){game.classList.remove('playing');brakeSndOff(false);$('mT').textContent=t;$('mP').textContent=p;$('ovMsg').hidden=false}
+
+/* ---------- resultados ---------- */
+function needT(row){let lo=0,hi=4;for(let i=0;i<22;i++){const m=(lo+hi)/2;if(outcome(m,row).ok)lo=m;else hi=m}return lo}
+function outcome(t,row){const ms=row.kmh/3.6,c=row.sc||{D0:ms*TTC-1.6,vl:0,al:0,A:7};return sim(t,ms,c.D0,c.vl,c.al,c.A)}
+function render(row){
+ if(row.res==='isco'){$('rtBig').textContent='—';$('rtVerdict').textContent='False alarm: you braked for “'+row.haz+'”, which was not a hazard.';$('rtCtx').textContent='Autonomous vehicles have this problem too: it is called phantom braking.';return}
+ const ms=row.kmh/3.6,c=row.sc||{D0:ms*TTC-1.6,vl:0,al:0,A:7},wall=c.D0+(c.al?c.vl*c.vl/(2*c.al):0);
+ if(row.rt==null){$('rtBig').textContent='—';$('rtVerdict').textContent='You didn’t brake before the collision.'}
+ else{$('rtBig').innerHTML=fmt(row.rt)+'<small>s</small>';
+  $('rtVerdict').textContent=row.rt<.29?'Faster than every reference, including the machine.':row.rt<.52?'Between the two autonomous-vehicle reference values.':row.rt<.75?'Slower than the autonomous vehicle, but better than a typical alert driver.':row.rt<1.25?'In the range of a driver facing an unexpected signal.':'In the range of a driver taken by surprise, or slower.'}
+ const av=outcome(.52,row),you=row.rt==null?null:outcome(row.rt,row);
+ $('rtCtx').textContent='Conditions: '+(CONDS[row.cond]||CONDS.dia).l.toLowerCase()+', '+row.kmh+' km/h ('+m1(ms)+' m per second). '+(you?'While you reacted, you travelled '+m1(you.dr)+' m without braking; the typical autonomous vehicle would travel '+m1(av.dr)+' m. ':'')+(row.bt!=null?'Once you braked, the car '+(row.res==='colisao'?'hit the hazard after ':'stopped in ')+m1(row.bt)+' s and '+m1(row.bd)+' m. ':'')+(row.need!=null?'To stop in time you needed to react in under '+fmt(row.need)+' s.':'');
+ $('chartSub').textContent=(row.sc&&row.sc.vl?'The car in front braked '+m1(c.D0)+' m ahead and stopped '+m1(wall-c.D0)+' m further on.':'The hazard appeared '+m1(c.D0)+' m ahead.')+' Distance travelled until stopping; the vertical line is where the hazard is.';
+ const list=[...(row.rt==null?[]:[{l:'You',s:row.haz+(row.dis?', distracted':''),t:row.rt,c:'#d9a400',you:1}]),...REFS].map(r=>({...r,o:outcome(r.t,row)})).sort((a,b)=>a.t-b.t);
+ const max=Math.max(wall*1.25,...list.map(r=>r.o.tr))*1.05;
+ $('rows').innerHTML=list.map(r=>{const o=r.o,end=o.tr,rx=Math.min(o.dr,end);
+  return `<div class="row"><div class="lab"${r.you?' style="font-weight:700"':''}>${r.l} · ${fmt(r.t)} s<span>${esc(r.s)}</span></div><div class="track"><div class="bar" style="width:${end/max*100}%"><i class="r" style="width:${end?rx/end*100:0}%;background:${r.c}"></i><i style="flex:1;background:${o.ok?r.c:'var(--red)'}"></i></div><b style="${end/max>.62?`left:auto;right:${100-end/max*100}%;padding:0 8px;color:#fff`:`left:${end/max*100}%`}">${o.ok?'stops '+m1(o.gap)+' m short':'hits at '+Math.max(1,Math.round(o.vi))+' km/h'}</b><div class="wall" style="left:${wall/max*100}%"></div></div></div>`}).join('');
+}
+const resTxt=r=>r.res==='isco'?'false alarm':r.res==='nao'?'did not brake':r.res==='colisao'?'collision ('+r.impact+' km/h)':'stopped';
+function renderHist(){
+ $('histEmpty').style.display=hist.length?'none':'';
+ $('hist').innerHTML=hist.slice().reverse().map(r=>`<tr><td>${r.n}</td><td>${r.kmh} km/h</td><td>${esc((CONDS[r.cond]||CONDS.dia).l)}</td><td>${esc(r.haz)}</td><td>${r.dis?'yes':'no'}</td><td class="n">${m1(r.wait)} s</td><td class="n">${r.rt==null?'—':fmt(r.rt)+' s'}</td><td>${resTxt(r)}</td></tr>`).join('');
+ const val=hist.filter(r=>r.rt!=null).map(r=>r.rt),avg=val.length?val.reduce((a,b)=>a+b,0)/val.length:null;
+ $('stats').innerHTML=hist.length?[['Rounds',hist.length],['Average',avg==null?'—':fmt(avg)+' s'],['Best',val.length?fmt(Math.min(...val))+' s':'—'],['Collisions',hist.filter(r=>r.res==='colisao'||r.res==='nao').length],['False alarms',hist.filter(r=>r.res==='isco').length]].map(([a,b])=>`<div><b>${b}</b>${a}</div>`).join(''):'';
+ renderClass();
+}
+const TSV_H='Player\tAge\tLicence\tDriving frequency\tRound\tSpeed\tConditions\tHazard\tDistraction\tWait (s)\tReaction (s)\tResult';
+const tsvRow=(j,p,r)=>[j,p?.idade||'',p?.carta||'',p?.freq||'',r.n,r.kmh,(CONDS[r.cond]||CONDS.dia).l,r.haz,r.dis?'yes':'no',m1(r.wait),r.rt==null?'':fmt(r.rt),resTxt(r)].join('\t');
+
+/* ---------- dados partilhados ---------- */
+let db=null,uid=null,owner=false,mineLoaded=false,pending=false,all=null;
+function pushMine(){if(!db||!uid)return;if(!mineLoaded){pending=true;return}
+ db.doc('participantes/'+uid).set({perfil:perfil||{},rondas:hist.slice(-300),t:Date.now()}).then(()=>{$('syncSt').textContent='Results sent to the all-players table.'}).catch(()=>{$('syncSt').textContent='You can’t send results: they stay in this browser only.'})}
+function classRows(){if(all)return all.flatMap((p,i)=>(Array.isArray(p.rondas)?p.rondas:[]).map(r=>({...r,j:i+1,perfil:p.perfil||{}})));return hist.map(r=>({...r,j:1,perfil:perfil||{}}))}
+function renderClass(){
+ const rows=classRows(),n=all?all.length:(hist.length?1:0);
+ $('clsTitle').textContent=all?'Results from all players':'Results (yours only, in this browser)';
+ $('clsNote').textContent=all?'Everyone’s rounds are combined here, without names.':'These results are saved in this browser only. Use “Copy my results” to paste them into a spreadsheet.';
+ const val=rows.filter(r=>typeof r.rt==='number'),mean=a=>a.reduce((x,y)=>x+y.rt,0)/a.length;
+ const sorted=val.map(r=>r.rt).sort((a,b)=>a-b),med=sorted.length?sorted[Math.floor(sorted.length/2)]:null;
+ $('clsStats').innerHTML=rows.length?[['Players',n],['Rounds',rows.length],['Average reaction',val.length?fmt(mean(val))+' s':'—'],['Median',med==null?'—':fmt(med)+' s'],['Collisions',Math.round(rows.filter(r=>r.res==='colisao'||r.res==='nao').length/Math.max(1,rows.filter(r=>r.res!=='isco').length)*100)+'%'],['False alarms',rows.filter(r=>r.res==='isco').length]].map(([a,b])=>`<div><b>${b}</b>${a}</div>`).join(''):'';
+ const groups=[['Conditions',r=>(CONDS[r.cond]||CONDS.dia).l],['Distraction',r=>r.dis?'With phone':'No distraction'],['Hazard',r=>r.haz],['Speed',r=>r.kmh+' km/h'],['Licence',r=>r.perfil.carta||'No answer'],['Age',r=>r.perfil.idade||'No answer']];
+ let html='';
+ for(const[g,f]of groups){const m=new Map();for(const r of rows){if(r.res==='isco')continue;const k=String(f(r));if(!m.has(k))m.set(k,[]);m.get(k).push(r)}
+  if(m.size<1)continue;html+=`<tr><th colspan="5" style="padding-top:16px;color:var(--ink)">${g}</th></tr>`;
+  for(const[k,a]of[...m.entries()].sort()){const v2=a.filter(r=>typeof r.rt==='number'),mu=v2.length?mean(v2):null,col=a.filter(r=>r.res==='colisao'||r.res==='nao').length;
+   html+=`<tr><td>${esc(k)}</td><td class="n">${a.length}</td><td class="n">${mu==null?'—':fmt(mu)+' s'}</td><td><div class="track" style="height:14px">${mu==null?'':`<div class="bar" style="width:${Math.min(100,mu/2*100)}%;background:var(--sign)"></div>`}<div class="wall" style="left:26%;background:var(--av);top:-3px;bottom:-3px"></div></div></td><td class="n">${Math.round(col/a.length*100)}%</td></tr>`}}
+ $('clsBody').innerHTML=html||'<tr><td colspan="5" class="mut">No rounds yet.</td></tr>';
+}
+(async()=>{try{if(!window.claude||!window.claude.use)return;
+ const [d,u]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);if(!d||!u)return;
+ db=d;uid=await u.id();owner=!!(await u.isOwner());if(!uid){db=null;return}
+ $('copyAll').hidden=!owner;$('syncSt').textContent='Connecting to the all-players results…';
+ const to=setTimeout(()=>{if(!mineLoaded)$('syncSt').textContent='No connection to shared results: they stay in this browser only.'},10000);
+ db.doc('participantes/'+uid).onSnapshot(sn=>{if(mineLoaded||sn.metadata?.fromCache)return;mineLoaded=true;clearTimeout(to);
+  if(sn.exists){const dd=sn.data();if(Array.isArray(dd.rondas)&&dd.rondas.length>hist.length){hist=dd.rondas.map(r=>({...r}));LS('brake-hist-en',hist)}if(!perfil&&dd.perfil&&Object.keys(dd.perfil).length){perfil={...dd.perfil};LS('brake-profile-en',perfil)}}
+  $('syncSt').textContent='Connected: your rounds are added to everyone else’s.';renderHist();if(hist.length)render(hist[hist.length-1]);if(pending){pending=false;pushMine()}},()=>{});
+ db.collection('participantes').onSnapshot(q=>{all=q.docs.map(x=>x.data()).filter(x=>x&&typeof x==='object');renderClass()},()=>{});
+}catch(e){db=null}})();
+
+/* ---------- perfil e controlos ---------- */
+function openProf(){if(perfil){$('pIdade').value=perfil.idade||'';$('pCarta').value=perfil.carta||'';$('pFreq').value=perfil.freq||''}$('ovStart').hidden=true;$('ovMsg').hidden=true;$('ovProf').hidden=false}
+$('profOk').onclick=()=>{perfil={idade:$('pIdade').value,carta:$('pCarta').value,freq:$('pFreq').value};LS('brake-profile-en',perfil);pushMine();$('ovProf').hidden=true;$('ovStart').hidden=false;renderClass()};
+$('profBtn').onclick=openProf;
+const go=()=>{if(!perfil){openProf();return}start()};
+$('goBtn').onclick=go;$('againBtn').onclick=start;
+$('setBtn').onclick=()=>{$('ovMsg').hidden=true;$('ovStart').hidden=false;st='idle';cars=[];decoys=[];lead=false;draw()};
+addEventListener('keydown',e=>{if(e.code!=='Space')return;if(st==='driving'||st==='hazard'){e.preventDefault();press(performance.now())}else if(e.target===game||e.target===document.body)e.preventDefault()});
+$('brakeBtn').addEventListener('pointerdown',e=>{e.preventDefault();press(performance.now())});
+$('resetHist').onclick=()=>{hist=[];LS('brake-hist-en',hist);pushMine();renderHist();$('rows').innerHTML='';$('rtBig').textContent='–';$('rtVerdict').textContent='Play a round to see your result.';$('rtCtx').textContent=''};
+async function copy(btn,txt,lab){try{await navigator.clipboard.writeText(txt);btn.textContent='Copied'}catch(e){btn.textContent='Couldn’t copy'}setTimeout(()=>btn.textContent=lab,1800)}
+$('copyBtn').onclick=()=>copy($('copyBtn'),[TSV_H,...hist.map(r=>tsvRow(1,perfil,r))].join('\n'),'Copy my results');
+$('copyAll').onclick=()=>copy($('copyAll'),[TSV_H,...classRows().map(r=>tsvRow(r.j,r.perfil,r))].join('\n'),'Copy everyone’s data');
+renderHist();if(hist.length)render(hist[hist.length-1]);
+document.fonts&&document.fonts.ready.then(draw);
+}
+</script>
+</body>
+</html>
